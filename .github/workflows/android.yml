@@ -1,0 +1,102 @@
+
+name: Crear APK de LectorVoz
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Buscar y extraer proyecto
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p /tmp/lector
+
+          ZIP=$(find . -maxdepth 4 -type f -iname '*.zip' \
+            -not -path './.git/*' | head -n 1)
+
+          if [ -n "$ZIP" ]; then
+            echo "ZIP encontrado: $ZIP"
+            unzip -o "$ZIP" -d /tmp/lector
+          else
+            echo "No se encontró ningún ZIP."
+          fi
+
+          PROJECT_DIR=$(find . /tmp/lector \
+            -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.git/*' \
+            -not -path '*/.gradle/*' \
+            -print -quit | xargs -r dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: No se encontró el proyecto Gradle."
+            exit 1
+          fi
+
+          echo "Proyecto encontrado: $PROJECT_DIR"
+
+          if [ "$PROJECT_DIR" != "." ]; then
+            cp -a "$PROJECT_DIR"/. "$GITHUB_WORKSPACE"/
+          fi
+
+          if [ ! -f app/build.gradle ] && \
+             [ ! -f app/build.gradle.kts ]; then
+            echo "ERROR: No se encontró app/build.gradle."
+            exit 1
+          fi
+
+      - name: Corregir compatibilidad TTS
+        shell: bash
+        run: |
+          set -e
+
+          FILE="app/src/main/java/com/lectvoz/app/MainActivity.kt"
+
+          if [ ! -f "$FILE" ]; then
+            echo "ERROR: No se encontró MainActivity.kt"
+            find app/src/main/java -name '*.kt'
+            exit 1
+          fi
+
+          sed -i \
+            's/Settings\.ACTION_TEXT_TO_SPEECH_SETTINGS/"com.android.settings.TTS_SETTINGS"/g' \
+            "$FILE"
+
+          if grep -q 'ACTION_TEXT_TO_SPEECH_SETTINGS' "$FILE"; then
+            echo "ERROR: La referencia incompatible sigue presente."
+            exit 1
+          fi
+
+          echo "Corrección aplicada correctamente."
+
+      - name: Compilar APK
+        run: gradle assembleDebug
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LectorVoz-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
