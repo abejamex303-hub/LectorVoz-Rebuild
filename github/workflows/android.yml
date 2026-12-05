@@ -1,5 +1,5 @@
 
-name: Compilar LectorVoz APK
+name: LectorVoz - Compilar APK
 
 on:
   push:
@@ -11,95 +11,69 @@ permissions:
 
 jobs:
   build:
-    name: Construir APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK
+      - name: Instalar Android Command Line Tools 22.0
         uses: android-actions/setup-android@v4
         with:
+          cmdline-tools-version: 15859902
+          accept-android-sdk-licenses: true
           packages: ''
 
-      - name: Instalar componentes Android
+      - name: Instalar Android SDK 35
         run: |
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Descomprimir archivos del proyecto
+      - name: Comprobar versiones
         run: |
-          find . -type f -name "*.zip" \
-            -not -path "./.git/*" | while read ZIP; do
-              echo "Descomprimiendo: $ZIP"
-              unzip -o "$ZIP" -d extracted
-            done
+          echo "SDK ROOT: $ANDROID_SDK_ROOT"
+          echo "SDKMANAGER:"
+          which sdkmanager
+          sdkmanager --version
+          echo "PLATAFORMA:"
+          ls "$ANDROID_SDK_ROOT/platforms"
+          echo "BUILD TOOLS:"
+          ls "$ANDROID_SDK_ROOT/build-tools"
 
-      - name: Localizar proyecto Gradle
+      - name: Localizar proyecto
         run: |
-          echo "Buscando proyecto..."
-          find . -type f \( \
-            -name "settings.gradle" -o \
-            -name "settings.gradle.kts" \
-          \) -not -path "./.git/*"
-
-          PROJECT=$(find . -type f \( \
-            -name "settings.gradle" -o \
-            -name "settings.gradle.kts" \
-          \) -not -path "./.git/*" | head -n 1)
+          PROJECT=$(find . -type f \
+            -name settings.gradle.kts \
+            -o -name settings.gradle \
+            | grep -v '/.git/' | head -n 1)
 
           if [ -z "$PROJECT" ]; then
-            echo "ERROR: No se encontró settings.gradle"
-            find . -maxdepth 4 -type f | head -150
+            echo "No se encontró el proyecto Gradle"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> $GITHUB_ENV
-          echo "Proyecto encontrado: $(dirname "$PROJECT")"
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compilar APK
+      - name: Compilar
         run: |
           cd "$PROJECT_DIR"
-
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            echo "ERROR: El proyecto no contiene gradlew."
-            exit 1
-          fi
-
-      - name: Verificar APK
-        run: |
-          APK=$(find "$PROJECT_DIR" -type f \
-            -path "*/build/outputs/apk/debug/*.apk" \
-            | head -n 1)
-
-          if [ -z "$APK" ]; then
-            echo "No se generó ningún APK."
-            exit 1
-          fi
-
-          echo "APK generado: $APK"
-          ls -lh "$APK"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug --stacktrace
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: LectorVoz-APK
-          path: ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk"
           if-no-files-found: error
-          retention-days: 7
-          
